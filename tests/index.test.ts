@@ -15,6 +15,7 @@ describe('moneyfunx module', () => {
       'contributions',
       'default',
       'errors',
+      'inflation',
       'instrument',
       'loan',
       'paymentTypes',

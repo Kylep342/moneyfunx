@@ -3,13 +3,9 @@
  */
 
 import { Instrument } from '../investment/instrument.js';
-import { calculateAmortizedWithdrawal } from '../investment/withdrawals.js';
+import { drawdownInstruments } from '../investment/withdrawals.js';
 import * as primitives from '../shared/primitives.js';
-import type {
-  InstrumentsWithdrawalSchedule,
-  WithdrawalRecord
-} from '../investment/withdrawalTypes.js';
-import { TOTALS } from '../constants.js';
+import type { InstrumentsWithdrawalSchedule } from '../investment/withdrawalTypes.js';
 
 /**
  * Executes a 'Waterfall' drawdown strategy.
@@ -21,84 +17,22 @@ import { TOTALS } from '../constants.js';
  * @param {primitives.PaymentScheduleInput} targetNetPeriodicIncome - The take-home cash required for the period or generator (in cents).
  * @param {number} totalPeriodsToSimulate - Duration of the simulation.
  * @param {number} [effectiveTaxRate=0] - The tax rate used to gross up withdrawals (as float).
+ * @param {number} [startPeriod=0] - Initial period offset for aligning across lifecycle phases.
  * @returns {InstrumentsWithdrawalSchedule} The full simulation results.
  */
 export function performWaterfallDrawdown(
   financialInstruments: Instrument[],
   targetNetPeriodicIncome: primitives.PaymentScheduleInput,
   totalPeriodsToSimulate: number,
-  effectiveTaxRate: number = 0
+  effectiveTaxRate: number = 0,
+  startPeriod: number = 0
 ): InstrumentsWithdrawalSchedule {
-  const withdrawalSchedules = {} as InstrumentsWithdrawalSchedule;
-  const instrumentBalances: Record<string, bigint> = {};
-  const incomeStream = primitives.getPaymentStream(targetNetPeriodicIncome, 0n)();
-
-  let totalLifetimeWithdrawal = 0n;
-  let totalLifetimeGrowth = 0n;
-  const totalAmortizationSchedule: WithdrawalRecord[] = [];
-
-  // Setup initial state
-  financialInstruments.forEach((instrument) => {
-    withdrawalSchedules[instrument.id] = {
-      lifetimeGrowth: 0n,
-      lifetimeWithdrawal: 0n,
-      amortizationSchedule: [],
-    };
-    instrumentBalances[instrument.id] = instrument.currentBalance;
-  });
-
-  for (let period = 0; period < totalPeriodsToSimulate; period++) {
-    const currentPeriod = period + 1;
-    const nextIncome = incomeStream.next({ period: currentPeriod, balance: 0n });
-    let remainingNetRequiredThisPeriod = nextIncome.done ? 0n : nextIncome.value;
-    let periodTotalWithdrawal = 0n;
-    let periodTotalNet = 0n;
-    let periodTotalGrowth = 0n;
-    let periodTotalBalance = 0n;
-
-    for (const instrument of financialInstruments) {
-      const grossNeededForNet = BigInt(
-        Math.round(Number(remainingNetRequiredThisPeriod) / (1 - effectiveTaxRate))
-      );
-
-      const record: WithdrawalRecord = calculateAmortizedWithdrawal(
-        instrument,
-        instrumentBalances[instrument.id],
-        grossNeededForNet,
-        period,
-        effectiveTaxRate
-      );
-
-      withdrawalSchedules[instrument.id].amortizationSchedule.push(record);
-      withdrawalSchedules[instrument.id].lifetimeWithdrawal += record.withdrawal;
-      withdrawalSchedules[instrument.id].lifetimeGrowth += record.growth;
-
-      instrumentBalances[instrument.id] = record.currentBalance;
-      remainingNetRequiredThisPeriod -= record.netAmount;
-
-      periodTotalWithdrawal += record.withdrawal;
-      periodTotalNet += record.netAmount;
-      periodTotalGrowth += record.growth;
-      periodTotalBalance += record.currentBalance;
-    }
-
-    totalAmortizationSchedule.push({
-      period: currentPeriod,
-      withdrawal: periodTotalWithdrawal,
-      netAmount: periodTotalNet,
-      growth: periodTotalGrowth,
-      currentBalance: periodTotalBalance,
-    });
-
-    totalLifetimeWithdrawal += periodTotalWithdrawal;
-    totalLifetimeGrowth += periodTotalGrowth;
-  }
-
-  withdrawalSchedules[TOTALS] = {
-    lifetimeWithdrawal: totalLifetimeWithdrawal,
-    lifetimeGrowth: totalLifetimeGrowth,
-    amortizationSchedule: totalAmortizationSchedule,
-  };
-
-  return withdrawalSchedules;
+  return drawdownInstruments(
+    financialInstruments,
+    targetNetPeriodicIncome,
+    totalPeriodsToSimulate,
+    effectiveTaxRate,
+    true,
+    startPeriod
+  );
 }

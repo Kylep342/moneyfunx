@@ -31,5 +31,14 @@ describe('BigInt primitives', () => {
       expect(divideRound(10n, 2n)).toBe(5n);
       expect(divideRound(0n, 5n)).toBe(0n);
     });
+
+    it('should round negative numbers symmetrically half away from zero', () => {
+      expect(divideRound(-5n, 2n)).toBe(-3n);
+      expect(divideRound(-1n, 2n)).toBe(-1n);
+      expect(divideRound(-4n, 3n)).toBe(-1n);
+      expect(divideRound(-5n, 3n)).toBe(-2n);
+      expect(divideRound(5n, -2n)).toBe(-3n);
+      expect(divideRound(-5n, -2n)).toBe(3n);
+    });
   });
 });

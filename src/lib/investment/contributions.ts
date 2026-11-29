@@ -18,14 +18,16 @@ import type {
  *
  * @param {Instrument[]} instruments The instruments to allocate maximum contributions
  * @param {bigint} contribution The amount to contribute across all instruments (in cents)
+ * @param {number} [period=1] The elapsed period index (1-based) for evaluating dynamic limits
  * @returns {bigint} The extra amount of contribution (in cents)
  */
 export function determineExtraContribution(
   instruments: Instrument[],
-  contribution: bigint
+  contribution: bigint,
+  period: number = 1
 ): bigint {
   const totalMaxPayment = instruments.reduce(
-    (accumulator, instrument) => accumulator + instrument.periodicContribution(),
+    (accumulator, instrument) => accumulator + instrument.periodicContribution(period),
     0n
   );
   const diff = contribution - totalMaxPayment;
@@ -98,7 +100,7 @@ export function amortizeContributions(
     const nextCont = contributionStream.next({ period: currentPeriod, balance: currentBalance });
     const contVal = nextCont.done ? 0n : nextCont.value;
 
-    const periodicContribution = instrument.validateContribution(contVal, ytd);
+    const periodicContribution = instrument.validateContribution(contVal, ytd, currentPeriod);
     const record = amortizeContribution(
       instrument,
       currentBalance,
@@ -108,7 +110,7 @@ export function amortizeContributions(
     );
     currentBalance = record.currentBalance;
 
-    if (period % 12 === 0) {
+    if (period % instrument.periodsPerYear === 0) {
       ytd = 0n;
     } else {
       ytd += periodicContribution;
@@ -124,7 +126,8 @@ export function amortizeContributions(
  * @param {Instrument[]} instruments The instruments to contribute to
  * @param {primitives.PaymentScheduleInput} contribution The total amount to contribute each period or generator (in cents)
  * @param {number} numContributions The number of periods to contribute
- * @param {boolean} accrueBeforeContribution A flag for ordering operations of accrual (A) and contribution (C)
+ * @param {boolean} [accrueBeforeContribution=true] A flag for ordering operations of accrual (A) and contribution (C)
+ * @param {number} [startPeriod=0] The initial offset for period values
  * @returns {InstrumentsContributionSchedule} The amortized contributions for all instruments (in cents)
  */
 export function contributeInstruments(
@@ -132,6 +135,7 @@ export function contributeInstruments(
   contribution: primitives.PaymentScheduleInput,
   numContributions: number,
   accrueBeforeContribution: boolean = true,
+  startPeriod: number = 0,
 ): InstrumentsContributionSchedule {
   const contributionSchedules: InstrumentsContributionSchedule = {};
   const instrumentBalances: InstrumentBalances = {};
@@ -152,7 +156,7 @@ export function contributeInstruments(
   });
 
   for (let period = 0; period < numContributions; period++) {
-    const currentPeriod = period + 1;
+    const currentPeriod = startPeriod + period + 1;
     const nextCont = contributionStream.next({ period: currentPeriod, balance: 0n });
     let periodicContribution = nextCont.done ? 0n : nextCont.value;
 
@@ -161,17 +165,18 @@ export function contributeInstruments(
         instrumentYTDs[instrument.id] = 0n;
       }
       // contribution target is periodic contribution limit or remaining
-      const cap = instrument.periodicContribution();
+      const cap = instrument.periodicContribution(currentPeriod);
       const grossTarget = periodicContribution < cap ? periodicContribution : cap;
       const validContribution = instrument.validateContribution(
         grossTarget,
-        instrumentYTDs[instrument.id]
+        instrumentYTDs[instrument.id],
+        currentPeriod
       );
       const instrumentContribution = amortizeContribution(
         instrument,
         instrumentBalances[instrument.id],
         validContribution,
-        period,
+        startPeriod + period,
         accrueBeforeContribution,
       );
       contributionSchedules[instrument.id].amortizationSchedule = [

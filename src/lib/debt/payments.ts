@@ -120,21 +120,24 @@ export function amortizePayments(
 }
 
 /**
- * Calculates a wealth of information about paying off a set of loans with a total payment amount.
+ * Calculates a wealth of information about paying off a set of loans with a total payment amount
+ * or payment schedule stream.
  *
- * @param {Loan[]} loans The loans to pay off
- * @param {bigint} payment The total amount of money budgeted to pay all loans each period (in cents)
- * @param {boolean} reduceMinimum Flag to reduce the total payment amount by a loan's minimum when that loan is paid off
- * @returns {LoansPaymentSchedule} Various totals and series of data regarding paying off the loans at the payment amount
+ * @param {Loan[]} loans The loans to pay off (in priority order)
+ * @param {primitives.PaymentScheduleInput} payment The total amount budgeted each period or generator (in cents)
+ * @param {boolean} [reduceMinimum=false] Flag to reduce the total payment amount by a loan's minimum when that loan is paid off
+ * @param {number} [startPeriod=0] An initial offset of periods for aligning across lifecycle phases
+ * @returns {LoansPaymentSchedule} Various totals and series of data regarding paying off the loans
  */
 export function payLoans(
   loans: Loan[],
-  payment: bigint,
-  reduceMinimum: boolean = false
+  payment: primitives.PaymentScheduleInput,
+  reduceMinimum: boolean = false,
+  startPeriod: number = 0
 ): LoansPaymentSchedule {
-  let monthlyPayment = payment;
   const paymentSchedule: LoansPaymentSchedule = {};
   const loanPrincipalsRemaining: LoanPrincipals = {};
+  const paymentStream = primitives.getPaymentStream(payment, 0n)();
 
   loans.forEach((loan) => {
     paymentSchedule[loan.id] = {
@@ -145,98 +148,79 @@ export function payLoans(
     loanPrincipalsRemaining[loan.id] = loan.currentBalance;
   });
 
-  let periodsElapsed = 0;
-  let paidLoans = 0;
-  let totalLifetimeInterest = 0n;
-  let totalLifetimePrincipal = 0n;
-  let totalAmortizationSchedule: PaymentRecord[] = [];
+  let reducedMinimums = 0n;
+  let period = 0;
+  const totalAmortizationSchedule: PaymentRecord[] = [];
 
-  while (paidLoans < loans.length) {
-    const activeLoans = loans.slice(paidLoans);
-    const firstLoan = activeLoans[0];
+  while (period < 1200) {
+    const activeLoans = loans.filter((loan) => loanPrincipalsRemaining[loan.id] > 0n);
+    if (activeLoans.length === 0) {
+      break;
+    }
 
-    const firstLoanPayment = (
-      firstLoan.minPayment +
-      determineExtraPayment(activeLoans, monthlyPayment)
+    const currentPeriod = startPeriod + period + 1;
+    const totalBalance = activeLoans.reduce(
+      (sum, loan) => sum + loanPrincipalsRemaining[loan.id],
+      0n
     );
-    const firstLoanPrincipalRemaining = loanPrincipalsRemaining[firstLoan.id];
+    const nextPay = paymentStream.next({ period: currentPeriod, balance: totalBalance });
+    const rawPayment = nextPay.done ? 0n : nextPay.value;
+    const effectivePayment = rawPayment - reducedMinimums;
 
-    const periodsToPay = firstLoan.numPaymentsToZero(
-      firstLoanPayment,
-      firstLoanPrincipalRemaining,
-      periodsElapsed
-    );
+    let extraPool = determineExtraPayment(activeLoans, effectivePayment);
+    let periodPrincipal = 0n;
+    let periodInterest = 0n;
+    let periodRemaining = 0n;
+    let newlyReducedMinimums = 0n;
 
-    const finalPrincipal = firstLoan.principalRemaining(
-      periodsToPay - 1,
-      firstLoanPayment,
-      firstLoanPrincipalRemaining,
-      periodsElapsed
-    );
-    const firstLoanFinalPayment = finalPrincipal + firstLoan.accrueInterest(finalPrincipal, periodsElapsed + periodsToPay);
+    for (const loan of activeLoans) {
+      const principalBefore = loanPrincipalsRemaining[loan.id];
+      const interestThisPeriod = loan.accrueInterest(principalBefore, currentPeriod);
+      const paymentThisPeriod = loan.minPayment + extraPool;
 
-    activeLoans.forEach((loan, index) => {
-      const isDriverLoan = index === 0;
-      const loanPrincipalRemaining = loanPrincipalsRemaining[loan.id];
+      // $1.00 in cents is 100n
+      const isFinalPayment = principalBefore <= (paymentThisPeriod - interestThisPeriod + 100n);
+      const principalThisPeriod = isFinalPayment
+        ? principalBefore
+        : paymentThisPeriod - interestThisPeriod;
+      const principalRemaining = principalBefore - principalThisPeriod;
 
-      const paymentAmount = isDriverLoan ? firstLoanPayment : loan.minPayment;
-
-      const duration = isDriverLoan
-        ? periodsToPay
-        : Math.min(periodsToPay, loan.numPaymentsToZero(loan.minPayment, loanPrincipalRemaining, periodsElapsed));
-
-      const carryoverAmount = (index === 1)
-        ? determineCarryover(firstLoan, firstLoanPayment, firstLoanFinalPayment, reduceMinimum)
-        : 0n;
-
-      const loanAmortizedPayments = amortizePayments(
-        loan,
-        loanPrincipalRemaining,
-        paymentAmount,
-        duration,
-        periodsElapsed,
-        carryoverAmount
-      );
-
-      paymentSchedule[loan.id].amortizationSchedule = [
-        ...paymentSchedule[loan.id].amortizationSchedule,
-        ...loanAmortizedPayments,
-      ];
-
-      if (isDriverLoan) {
-        totalAmortizationSchedule = [
-          ...totalAmortizationSchedule,
-          ...loanAmortizedPayments
-        ];
+      if (isFinalPayment) {
+        const finalPayment = principalBefore + interestThisPeriod;
+        extraPool = determineCarryover(loan, paymentThisPeriod, finalPayment, reduceMinimum);
+        if (reduceMinimum) {
+          newlyReducedMinimums += loan.minPayment;
+        }
       } else {
-        totalAmortizationSchedule = totalAmortizationSchedule.map((element) => {
-          const matchedInnerElement = loanAmortizedPayments.find(
-            (innerElement) => innerElement.period === element.period
-          );
-          return (matchedInnerElement != null)
-            ? {
-              period: element.period,
-              principal: element.principal + matchedInnerElement.principal,
-              interest: element.interest + matchedInnerElement.interest,
-              principalRemaining: element.principalRemaining + matchedInnerElement.principalRemaining
-            }
-            : element;
-        });
+        extraPool = 0n;
       }
 
-      if (paymentSchedule[loan.id].amortizationSchedule.length > 0) {
-        const fullSchedule = paymentSchedule[loan.id].amortizationSchedule;
-        loanPrincipalsRemaining[loan.id] = fullSchedule[fullSchedule.length - 1].principalRemaining;
-      }
+      loanPrincipalsRemaining[loan.id] = principalRemaining;
+      paymentSchedule[loan.id].amortizationSchedule.push({
+        period: currentPeriod,
+        principal: principalThisPeriod,
+        interest: interestThisPeriod,
+        principalRemaining,
+      });
+
+      periodPrincipal += principalThisPeriod;
+      periodInterest += interestThisPeriod;
+      periodRemaining += principalRemaining;
+    }
+
+    totalAmortizationSchedule.push({
+      period: currentPeriod,
+      principal: periodPrincipal,
+      interest: periodInterest,
+      principalRemaining: periodRemaining,
     });
 
-    paidLoans += 1;
-    periodsElapsed += periodsToPay;
-
-    if (reduceMinimum) {
-      monthlyPayment -= firstLoan.minPayment;
-    }
+    reducedMinimums += newlyReducedMinimums;
+    period++;
   }
+
+  let totalLifetimeInterest = 0n;
+  let totalLifetimePrincipal = 0n;
 
   for (const loan of loans) {
     const loanLifetimeInterest = paymentSchedule[loan.id].amortizationSchedule.reduce(
@@ -245,8 +229,8 @@ export function payLoans(
     );
     paymentSchedule[loan.id].lifetimeInterest = loanLifetimeInterest;
     paymentSchedule[loan.id].lifetimePrincipal = loan.currentBalance;
-    totalLifetimeInterest = totalLifetimeInterest + loanLifetimeInterest;
-    totalLifetimePrincipal = totalLifetimePrincipal + loan.currentBalance;
+    totalLifetimeInterest += loanLifetimeInterest;
+    totalLifetimePrincipal += loan.currentBalance;
   }
 
   paymentSchedule[TOTALS] = {

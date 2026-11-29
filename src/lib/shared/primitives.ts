@@ -4,18 +4,29 @@
 
 export type RateSchedule = (period: number, balanceCents: bigint) => bigint;
 
+export type LimitSchedule = (period: number) => bigint;
+
 export type PaymentScheduleInput = bigint | (() => Generator<bigint, void, { period: number; balance: bigint }>);
 
 /**
- * Performs integer division with half-up rounding (traditional financial rounding).
+ * Performs integer division with symmetric half-away-from-zero rounding (traditional financial rounding).
  *
  * @param {bigint} numerator
  * @param {bigint} denominator
  * @returns {bigint} The rounded quotient
  */
 export function divideRound(numerator: bigint, denominator: bigint): bigint {
-  const roundingOffset = denominator / 2n;
-  return (numerator + roundingOffset) / denominator;
+  let num = numerator;
+  let den = denominator;
+  if (den < 0n) {
+    num = -num;
+    den = -den;
+  }
+  const roundingOffset = den / 2n;
+  if (num < 0n) {
+    return (num - roundingOffset) / den;
+  }
+  return (num + roundingOffset) / den;
 }
 
 /**

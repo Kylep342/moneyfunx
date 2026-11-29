@@ -81,6 +81,7 @@ export function calculateAmortizedWithdrawal(
  * @param {number} totalPeriodsToSimulate - How many periods to run the analysis.
  * @param {number} [effectiveTaxRate=0] - Simplified tax rate for the distribution.
  * @param {boolean} [accrueBeforeWithdrawal=true] - Interest timing flag.
+ * @param {number} [startPeriod=0] - Initial period offset for aligning across lifecycle phases.
  * @returns {InstrumentsWithdrawalSchedule} Comprehensive per-instrument and total stats.
  */
 export function drawdownInstruments(
@@ -88,7 +89,8 @@ export function drawdownInstruments(
   targetNetPeriodicIncome: primitives.PaymentScheduleInput,
   totalPeriodsToSimulate: number,
   effectiveTaxRate: number = 0,
-  accrueBeforeWithdrawal: boolean = true
+  accrueBeforeWithdrawal: boolean = true,
+  startPeriod: number = 0
 ): InstrumentsWithdrawalSchedule {
   const withdrawalSchedules = {} as InstrumentsWithdrawalSchedule;
   const currentInstrumentBalances: InstrumentBalances = {};
@@ -108,7 +110,7 @@ export function drawdownInstruments(
   });
 
   for (let period = 0; period < totalPeriodsToSimulate; period++) {
-    const currentPeriod = period + 1;
+    const currentPeriod = startPeriod + period + 1;
     const nextIncome = incomeStream.next({ period: currentPeriod, balance: 0n });
     let remainingNetRequiredThisPeriod = nextIncome.done ? 0n : nextIncome.value;
     let periodTotalWithdrawal = 0n;
@@ -126,7 +128,7 @@ export function drawdownInstruments(
         instrument,
         currentInstrumentBalances[instrument.id],
         grossNeededForRemainingNet,
-        period,
+        startPeriod + period,
         effectiveTaxRate,
         accrueBeforeWithdrawal
       );
