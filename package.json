@@ -6,6 +6,26 @@
     ".": {
       "types": "./build/index.d.ts",
       "import": "./build/index.js"
+    },
+    "./tax": {
+      "types": "./build/lib/tax/index.d.ts",
+      "import": "./build/lib/tax/index.js"
+    },
+    "./tax/us": {
+      "types": "./build/lib/taxData/us/index.d.ts",
+      "import": "./build/lib/taxData/us/index.js"
+    },
+    "./tax/us/federal": {
+      "types": "./build/lib/taxData/us/federal/index.d.ts",
+      "import": "./build/lib/taxData/us/federal/index.js"
+    },
+    "./tax/us/states/*": {
+      "types": "./build/lib/taxData/us/states/*.d.ts",
+      "import": "./build/lib/taxData/us/states/*.js"
+    },
+    "./tax/us/2026": {
+      "types": "./build/lib/taxData/us/2026.d.ts",
+      "import": "./build/lib/taxData/us/2026.js"
     }
   },
   "module": "./build/index.js",

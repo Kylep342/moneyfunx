@@ -21,3 +21,27 @@ export class NegativeWithdrawalError extends Error {
     this.name = 'NegativeWithdrawalError';
   }
 }
+
+export class InvalidTaxBracketsError extends Error {
+  constructor(message: string) {
+    super(message);
+    Object.setPrototypeOf(this, InvalidTaxBracketsError.prototype);
+    this.name = 'InvalidTaxBracketsError';
+  }
+}
+
+export class InvalidTaxInputError extends Error {
+  constructor(message: string) {
+    super(message);
+    Object.setPrototypeOf(this, InvalidTaxInputError.prototype);
+    this.name = 'InvalidTaxInputError';
+  }
+}
+
+export class UnsolvableGrossUpError extends Error {
+  constructor(message: string) {
+    super(message);
+    Object.setPrototypeOf(this, UnsolvableGrossUpError.prototype);
+    this.name = 'UnsolvableGrossUpError';
+  }
+}

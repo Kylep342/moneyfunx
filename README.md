@@ -10,7 +10,9 @@ MoneyFunx is a high-precision, modular library of financial computation function
 
 - **`debt`**: Loan primitives, payment amortization, debt snowball/avalanche payoff schedules, variable payment plans.
 - **`investment`**: Financial instruments, contribution amortization, compound growth, withdrawal/drawdown strategies.
-- **`shared`**: Primitive financial calculations, sorting strategies, and currency math.
+- **`shared`**: Primitive financial calculations, sorting strategies, inflation indexing, and currency math.
+- **`tax`**: Pure BigInt progressive bracket math, stacked capital gains, FICA/payroll taxes, phase-outs, inflation indexing, multi-jurisdiction waterfall orchestration, and gross-up solvers (`moneyfunx` / `moneyfunx/tax`).
+- **`tax/us/*`** *(tree-shakeable subpath plugins)*: Optional US Federal (`moneyfunx/tax/us/federal`), individual states (`moneyfunx/tax/us/states/ca`, `co`, `il`, `ny`, `pa`, `tx`, `wa`), and annual bundles (`moneyfunx/tax/us/2026`).
 
 ## Running locally
 

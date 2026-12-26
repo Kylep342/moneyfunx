@@ -23,6 +23,8 @@ describe('moneyfunx module', () => {
       'primitives',
       'sorting',
       'strategies',
+      'tax',
+      'taxTypes',
       'withdrawalTypes',
       'withdrawals',
     ].sort();
