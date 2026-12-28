@@ -168,6 +168,14 @@ describe('tax/federalMechanics', () => {
       );
       expect(mfsLoss.ordinaryLossDeduction).toBe(1_500_00n);
       expect(mfsLoss.longTermLossCarryforward).toBe(3_500_00n);
+
+      // Net loss smaller than $3,000 cap is fully deducted with $0 carryforward
+      const smallLoss = computeCapitalGainLossNetting(
+        { shortTermCapitalLosses: 1_200_00n },
+        'single'
+      );
+      expect(smallLoss.ordinaryLossDeduction).toBe(1_200_00n);
+      expect(smallLoss.totalLossCarryforward).toBe(0n);
     });
 
     it('rejects negative gain or loss buckets', () => {

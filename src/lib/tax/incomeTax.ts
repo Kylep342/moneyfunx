@@ -8,7 +8,7 @@
 import { RATE_SCALE } from '../constants.js';
 import { InvalidTaxBracketsError, InvalidTaxInputError } from '../errors.js';
 import { divideRound } from '../shared/primitives.js';
-import { computeBracketTax, computeStackedBracketTax } from './brackets.js';
+import { computeBracketTax, computeStackedBracketTax, solveGrossForNet } from './brackets.js';
 import {
   computeCapitalGainLossNetting,
   computeSelfEmploymentTax,
@@ -19,6 +19,8 @@ import { applyPhaseOut } from './phaseOut.js';
 import type {
   BracketTaxResult,
   IncomeBucketKey,
+  IncomeTaxGrossUpBaseInput,
+  IncomeTaxGrossUpResult,
   IncomeTaxInput,
   IncomeTaxResult,
   JurisdictionEvalContext,
@@ -26,6 +28,8 @@ import type {
   JurisdictionTaxRule,
   MarginalTaxResult,
   PayrollTaxBreakdown,
+  PreTaxDeltaOptions,
+  PreTaxDeltaResult,
   SelfEmploymentTaxResult,
   TaxCredit,
   TaxJurisdictionPlugin,
@@ -538,5 +542,119 @@ export function computeIncomeTax(input: IncomeTaxInput): IncomeTaxResult {
   return {
     ...core,
     marginalRate,
+  };
+}
+
+/**
+ * Compares a candidate pre-tax contribution against a baseline (default 0n,
+ * i.e. Traditional vs. Roth) across all configured jurisdictions, returning
+ * exact tax savings, effective savings rate, and take-home cashflow deltas.
+ */
+export function computePreTaxDelta(
+  input: IncomeTaxInput,
+  options: PreTaxDeltaOptions
+): PreTaxDeltaResult {
+  const {
+    candidateAmount,
+    bucket = 'incomeTaxOnly',
+    baselineAmount = 0n,
+    postTaxDeductions = 0n,
+  } = options;
+
+  if (candidateAmount < 0n || baselineAmount < 0n || postTaxDeductions < 0n) {
+    throw new InvalidTaxInputError(
+      'candidateAmount, baselineAmount, and postTaxDeductions must be non-negative.'
+    );
+  }
+
+  const otherBucket = bucket === 'incomeTaxOnly' ? 'ficaAndIncomeTax' : 'incomeTaxOnly';
+  const otherAmount = input.preTaxDeductions?.[otherBucket] ?? 0n;
+
+  const baselineInput: IncomeTaxInput = {
+    ...input,
+    preTaxDeductions: {
+      ...input.preTaxDeductions,
+      [bucket]: baselineAmount,
+    },
+  };
+  const candidateInput: IncomeTaxInput = {
+    ...input,
+    preTaxDeductions: {
+      ...input.preTaxDeductions,
+      [bucket]: candidateAmount,
+    },
+  };
+
+  const baselineTax = computeIncomeTax(baselineInput);
+  const candidateTax = computeIncomeTax(candidateInput);
+
+  const contributionDelta = candidateAmount - baselineAmount;
+  const taxSavings = baselineTax.totalTax - candidateTax.totalTax;
+  const absDelta = contributionDelta < 0n ? -contributionDelta : contributionDelta;
+  const effectiveSavingsRate = absDelta > 0n
+    ? divideRound(taxSavings * RATE_SCALE, absDelta)
+    : 0n;
+
+  const rawBaselineTakeHome =
+    baselineTax.netIncome - baselineAmount - otherAmount - postTaxDeductions;
+  const rawCandidateTakeHome =
+    candidateTax.netIncome - candidateAmount - otherAmount - postTaxDeductions;
+  const baselineTakeHome = rawBaselineTakeHome > 0n ? rawBaselineTakeHome : 0n;
+  const candidateTakeHome = rawCandidateTakeHome > 0n ? rawCandidateTakeHome : 0n;
+
+  return {
+    baselineAmount,
+    candidateAmount,
+    contributionDelta,
+    baselineTax,
+    candidateTax,
+    taxSavings,
+    effectiveSavingsRate,
+    baselineTakeHome,
+    candidateTakeHome,
+    takeHomeDelta: candidateTakeHome - baselineTakeHome,
+  };
+}
+
+/**
+ * Solves for the minimum non-negative gross income in `bucket` (default `'wages'`)
+ * required so that full multi-jurisdiction `computeIncomeTax(...).netIncome >= targetNet`.
+ */
+export function solveIncomeTaxGrossUp(
+  targetNet: bigint,
+  baseInput: IncomeTaxGrossUpBaseInput,
+  bucket: IncomeBucketKey = 'wages'
+): IncomeTaxGrossUpResult {
+  if (targetNet < 0n) {
+    throw new InvalidTaxInputError('targetNet must be non-negative.');
+  }
+
+  const { baselineIncome, ...taxInputRest } = baseInput;
+
+  const evalInput = (grossForBucket: bigint): IncomeTaxInput => ({
+    ...taxInputRest,
+    income: {
+      ...(baselineIncome ?? {}),
+      [bucket]: grossForBucket,
+    },
+  });
+
+  if (targetNet === 0n) {
+    return {
+      targetNet,
+      requiredGrossForBucket: 0n,
+      result: computeIncomeTax(evalInput(0n)),
+    };
+  }
+
+  const solved = solveGrossForNet(targetNet, (grossForBucket) => {
+    const res = evaluateIncomeTaxCore(evalInput(grossForBucket));
+    return grossForBucket - res.netIncome;
+  });
+
+  return {
+    targetNet,
+    requiredGrossForBucket: solved.grossIncome,
+    result: computeIncomeTax(evalInput(solved.grossIncome)),
   };
 }

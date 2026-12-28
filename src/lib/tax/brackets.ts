@@ -277,18 +277,14 @@ export function grossUpForNet(
     return g - computeBracketTax(taxable, brackets).totalTax;
   };
 
-  // Refine 1-cent boundary from rounding quantization across bracket transitions
-  while (netAt(gross) < targetNet) {
-    gross += 1n;
-  }
-  while (gross > 0n && netAt(gross - 1n) >= targetNet) {
+  // Refine 1-cent downward boundary from rounding quantization across bracket transitions
+  while (gross > deduction && netAt(gross - 1n) >= targetNet) {
     gross -= 1n;
   }
 
-  const finalTaxable = gross > deduction ? gross - deduction : 0n;
   return {
     grossIncome: gross,
-    tax: computeBracketTax(finalTaxable, brackets),
+    tax: computeBracketTax(gross - deduction, brackets),
   };
 }
 

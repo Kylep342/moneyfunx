@@ -149,7 +149,7 @@ export function createUsFederalPlugin(data: UsFederalYearData): TaxJurisdictionP
         phaseOutRange: qbiParams.phaseOutRanges[status],
         options: ctx.input.qbiOptions,
       });
-      return taxableIncome > qbiDeduction ? taxableIncome - qbiDeduction : 0n;
+      return taxableIncome - qbiDeduction;
     },
     adjustTax: (
       preliminaryTax: bigint,
@@ -159,7 +159,7 @@ export function createUsFederalPlugin(data: UsFederalYearData): TaxJurisdictionP
       const niit = computeFederalNiit(ctx);
       const status = ctx.input.filingStatus;
       const rule = ruleResolver(status);
-      const stdDed = rule.standardDeduction ?? 0n;
+      const stdDed = rule.standardDeduction as bigint;
       const itemized = ctx.input.itemizedDeductions ?? 0n;
       // Form 6251 Line 2a: standard deduction is added back to AMTI when not itemizing
       const stdDedAddback = itemized > stdDed ? 0n : stdDed;
@@ -169,7 +169,7 @@ export function createUsFederalPlugin(data: UsFederalYearData): TaxJurisdictionP
         regularTaxableIncome: taxableIncome,
         regularIncomeTax: preliminaryTax,
         netLtcg: ctx.capitalGainLoss.netLongTermGain,
-        ltcgBrackets: rule.ltcgBrackets ?? [],
+        ltcgBrackets: rule.ltcgBrackets as readonly TaxBracket[],
         amtPreferenceItems: amtAddbacks,
         exemption: amtParams.exemptions[status],
         phaseOutStart: amtParams.phaseOutStarts[status],
@@ -183,9 +183,9 @@ export function createUsFederalPlugin(data: UsFederalYearData): TaxJurisdictionP
       inflation: InflationSchedule,
       period: number,
       periodsPerYear: number,
-      options?: InflationLimitOptions
+      options: InflationLimitOptions = {}
     ): TaxJurisdictionPlugin => {
-      const { cadence = 'annual', basePeriod = 0, stepIncrement = 0n } = options ?? {};
+      const { cadence = 'annual', basePeriod = 0, stepIncrement = 0n } = options;
       const priceIndex = computePriceIndex(period, inflation, periodsPerYear, {
         cadence,
         basePeriod,

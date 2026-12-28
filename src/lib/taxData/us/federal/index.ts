@@ -4,6 +4,13 @@ import { usFederal2026 } from './2026.js';
 
 export { usFederal2025 } from './2025.js';
 export { usFederal2026 } from './2026.js';
+export {
+  getUsContributionLimits,
+  usContributionLimits2025,
+  usContributionLimits2026,
+  usContributionLimitsByYear,
+  type UsContributionLimits,
+} from './limits.js';
 export { createUsFederalPlugin, type UsFederalYearData } from './shared.js';
 
 export const usFederalPlugins: Record<number, TaxJurisdictionPlugin> = {

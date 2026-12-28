@@ -362,3 +362,121 @@ export interface TaxRegistry {
   has(id: string, taxYear: number): boolean;
   list(): TaxJurisdictionPlugin[];
 }
+
+export type PaycheckPreTax401kSpec =
+  | {
+      /** Smoothly splits an annual dollar amount across paychecks. */
+      mode: 'annual';
+      annualAmount: bigint;
+    }
+  | {
+      /** Deducts a percentage of each check's W-2 wages (RATE_SCALE) until hitting `annualCap`. */
+      mode: 'percent';
+      /** Rate scaled by RATE_SCALE (e.g., 150_000n = 15% of W-2 wages). */
+      rate: bigint;
+      /** Statutory or user elective deferral cap in cents (e.g., 24_500_00n). */
+      annualCap: bigint;
+    };
+
+export type PaycheckMilestone =
+  | 'oasdiCapHit'
+  | 'additionalMedicareStarted'
+  | 'preTax401kCapHit';
+
+export interface PaycheckScheduleInput {
+  /** Base annual tax input (filingStatus, income, preTaxDeductions, federal, states, locals, etc.). */
+  taxInput: IncomeTaxInput;
+  /** Number of pay periods per year (e.g., 12 monthly, 24 semi-monthly, 26 bi-weekly, 52 weekly). */
+  periodsPerYear: number;
+  /** Optional 401(k) per-check deferral spec (overrides `taxInput.preTaxDeductions.incomeTaxOnly` if provided). */
+  preTax401k?: PaycheckPreTax401kSpec;
+  /** Optional annual post-tax deductions (Roth 401k, ESPP, after-tax benefits) in cents. Reduces netDeposit only. */
+  annualPostTaxDeductions?: bigint;
+  /** Optional employer 401(k) match rate on W-2 wages scaled by RATE_SCALE (informational wealth metric; untaxed). */
+  employerMatchRate?: bigint;
+  /**
+   * Optional per-period extra W-2 wage events (e.g., bonuses, RSU vests) keyed by 1-indexed period.
+   * When omitted, `taxInput.income` is distributed evenly across `periodsPerYear`.
+   */
+  periodWageOverrides?: Readonly<Record<number, bigint>>;
+}
+
+export interface PaycheckPeriodRecord {
+  /** 1-indexed pay period (1..periodsPerYear). */
+  period: number;
+  grossPay: bigint;
+  preTax401k: bigint;
+  preTaxFica: bigint;
+  postTaxDeductions: bigint;
+  employerMatch: bigint;
+  federalIncomeTax: bigint;
+  oasdiTax: bigint;
+  medicareTax: bigint;
+  additionalMedicareTax: bigint;
+  selfEmploymentTax: bigint;
+  stateTax: bigint;
+  localTax: bigint;
+  totalTax: bigint;
+  /** Cash hitting the employee's bank account: max(0n, grossPay - preTax401k - preTaxFica - postTaxDeductions - totalTax). */
+  netDeposit: bigint;
+  ytdGross: bigint;
+  ytdFicaWages: bigint;
+  ytdPreTax401k: bigint;
+  ytdNetDeposit: bigint;
+  /** Milestone flags triggered on this exact check. */
+  milestones: PaycheckMilestone[];
+}
+
+export interface PaycheckScheduleResult {
+  periodsPerYear: number;
+  annualTaxResult: IncomeTaxResult;
+  records: PaycheckPeriodRecord[];
+  firstCheckNet: bigint;
+  lastCheckNet: bigint;
+  /** 1-indexed pay period where YTD FICA wages hit the OASDI wage base cap, or null if never reached. */
+  oasdiCapPeriod: number | null;
+  /** 1-indexed pay period where Additional Medicare (+0.9%) first applies, or null if never reached. */
+  additionalMedicarePeriod: number | null;
+  /** 1-indexed pay period where percent-mode 401(k) hits its annual cap before the final check, or null. */
+  preTax401kCapPeriod: number | null;
+  annualEmployerMatch: bigint;
+  annualPostTaxDeductions: bigint;
+  annualNetDeposit: bigint;
+}
+
+export interface PreTaxDeltaOptions {
+  /** Candidate pre-tax amount in cents (e.g., 24_500_00n). */
+  candidateAmount: bigint;
+  /** Which pre-tax bucket is being varied. Defaults to `'incomeTaxOnly'` (Traditional 401k/IRA). */
+  bucket?: 'incomeTaxOnly' | 'ficaAndIncomeTax';
+  /** Optional comparison baseline amount in cents. Defaults to `0n` (pure Traditional vs. Roth). */
+  baselineAmount?: bigint;
+  /** Optional annual post-tax deductions in cents when computing take-home deltas. */
+  postTaxDeductions?: bigint;
+}
+
+export interface PreTaxDeltaResult {
+  baselineAmount: bigint;
+  candidateAmount: bigint;
+  contributionDelta: bigint;
+  baselineTax: IncomeTaxResult;
+  candidateTax: IncomeTaxResult;
+  /** Positive when candidate reduces total tax compared to baseline (baselineTax.totalTax - candidateTax.totalTax). */
+  taxSavings: bigint;
+  /** taxSavings / |contributionDelta| scaled by RATE_SCALE (0n when contributionDelta === 0n). */
+  effectiveSavingsRate: bigint;
+  baselineTakeHome: bigint;
+  candidateTakeHome: bigint;
+  /** candidateTakeHome - baselineTakeHome (negative when increasing pre-tax contribution, cushioned by taxSavings). */
+  takeHomeDelta: bigint;
+}
+
+export type IncomeTaxGrossUpBaseInput = Omit<IncomeTaxInput, 'income'> & {
+  baselineIncome?: IncomeBreakdownInput;
+};
+
+export interface IncomeTaxGrossUpResult {
+  targetNet: bigint;
+  requiredGrossForBucket: bigint;
+  result: IncomeTaxResult;
+}

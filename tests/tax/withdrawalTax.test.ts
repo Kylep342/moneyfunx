@@ -124,6 +124,11 @@ describe('progressive withdrawal tax bridge', () => {
       expect(recZero.netAmount).toBe(0n);
       const recNonZero = calculateAmortizedWithdrawal(ira, 100_000_00n, 1_000_00n, 0, noDed);
       expect(recNonZero.netAmount).toBe(900_00n);
+
+      // Annualized withdrawal fully inside standard deduction yields 0n incremental tax
+      const smallAnn = drawdownInstruments([ira], 500_00n, 1, indexedModel);
+      expect(smallAnn[TOTALS].amortizationSchedule[0].withdrawal).toBe(500_00n);
+      expect(smallAnn[TOTALS].amortizationSchedule[0].netAmount).toBe(500_00n);
     });
   });
 

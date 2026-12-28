@@ -125,17 +125,26 @@ describe('taxData/us golden vectors', () => {
       });
       expect(res.federal.adjustmentTax).toBe(380_00n); // (210k - 200k) * 3.8%
 
-      // Indexed with stepIncrement rounds QBI/AMT thresholds cleanly
-      const steppedFed = indexTaxPlugin(usFederal2026, 100_000n, 13, 12, { stepIncrement: 100_00n });
+      // Direct plugin.index() default options
+      expect(usFederal2026.index!(100_000n, 13, 12).getRule('single').standardDeduction).toBe(
+        17_710_00n
+      );
+      // Indexed with explicit cadence, basePeriod, and stepIncrement
+      const steppedFed = indexTaxPlugin(usFederal2026, 100_000n, 13, 12, {
+        cadence: 'annual',
+        basePeriod: 0,
+        stepIncrement: 100_00n,
+      });
       expect(steppedFed.getRule('single').standardDeduction).toBe(17_700_00n);
     });
 
     it('computes Schedule SE, Section 199A QBI, Social Security tax torpedo, capital loss carryforward, and Form 6251 AMT end-to-end', () => {
-      // 1. Sole proprietor ($100k 1099 profit) + 20% QBI deduction
+      // 1. Sole proprietor ($100k 1099 profit) + 20% QBI deduction (with explicit qbiOptions)
       const soleProp = computeIncomeTax({
         filingStatus: 'single',
         income: { selfEmploymentIncome: 100_000_00n },
         qualifiedBusinessIncome: 92_935_00n,
+        qbiOptions: { isSstb: false, w2WagesLimit: 50_000_00n },
         federal: usFederal2026,
       });
       // Net SE = 92,350; OASDI = 11,451.40; Med = 2,678.15; Total SE = 14,129.55; 50% ded = 7,064.78

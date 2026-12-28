@@ -9,5 +9,6 @@ export * from './payroll.js';
 export * from './indexing.js';
 export * from './federalMechanics.js';
 export * from './incomeTax.js';
+export * from './paycheck.js';
 export * from './registry.js';
 export * from './withdrawalTax.js';
