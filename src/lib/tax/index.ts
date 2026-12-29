@@ -12,3 +12,4 @@ export * from './incomeTax.js';
 export * from './paycheck.js';
 export * from './registry.js';
 export * from './withdrawalTax.js';
+export * from './withholding.js';

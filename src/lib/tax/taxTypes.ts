@@ -340,6 +340,7 @@ export interface JurisdictionTaxResult {
 }
 
 export interface IncomeTaxResult {
+  filingStatus: FilingStatus;
   grossIncome: bigint;
   federalAGI: bigint;
   taxableSocialSecurity: bigint;
@@ -479,4 +480,106 @@ export interface IncomeTaxGrossUpResult {
   targetNet: bigint;
   requiredGrossForBucket: bigint;
   result: IncomeTaxResult;
+}
+
+export interface UsWithholdingRules {
+  /** Flat federal supplemental withholding rate up to threshold (RATE_SCALE: 220_000n = 22%). */
+  supplementalBaseRate: bigint;
+  /** Mandatory supplemental withholding rate above threshold (RATE_SCALE: 370_000n = 37%). */
+  supplementalHighRate: bigint;
+  /** Annual supplemental wage threshold in cents (100_000_000n = $1,000,000.00). */
+  supplementalHighThreshold: bigint;
+  /** Form 2210 de minimis balance-due threshold in cents (100_000n = $1,000.00). */
+  safeHarborMinOwed: bigint;
+  /** Current-year Form 2210 safe harbor percentage (RATE_SCALE: 900_000n = 90%). */
+  safeHarborCurrentYearRate: bigint;
+  /** Prior-year safe harbor percentage below high-income AGI threshold (RATE_SCALE: 1_000_000n = 100%). */
+  safeHarborPriorYearBaseRate: bigint;
+  /** Prior-year safe harbor percentage at/above high-income AGI threshold (RATE_SCALE: 1_100_000n = 110%). */
+  safeHarborPriorYearHighRate: bigint;
+  /** Prior-year AGI threshold for 110% rule in cents (15_000_000n = $150,000; 7_500_000n = $75,000 for MFS). */
+  safeHarborPriorYearHighAgiThreshold: Readonly<Record<FilingStatus, bigint>>;
+}
+
+export type SupplementalWithholdingRules = Pick<
+  UsWithholdingRules,
+  'supplementalBaseRate' | 'supplementalHighRate' | 'supplementalHighThreshold'
+>;
+
+export interface SupplementalWithholdingGapInput {
+  /** Annual bonus / RSU vesting amount in cents (>= 0n). */
+  supplementalIncome: bigint;
+  /** Computed annual IncomeTaxResult (used to derive top active federal ordinary bracket rate). */
+  taxResult: IncomeTaxResult;
+  /** Optional custom supplemental rules; defaults to IRS 22% / 37% at $1,000,000. */
+  rules?: SupplementalWithholdingRules;
+}
+
+export interface SupplementalWithholdingGapResult {
+  amount: bigint;
+  /** Effective flat supplemental withholding rate (RATE_SCALE). */
+  effectiveFlatRate: bigint;
+  /** Top active federal ordinary marginal bracket rate (RATE_SCALE). */
+  federalMarginalRate: bigint;
+  /** Estimated federal tax withheld at flat supplemental rates in cents. */
+  withheldAtFlatRate: bigint;
+  /** Estimated federal ordinary tax owed at the marginal rate in cents. */
+  estimatedFederalTax: bigint;
+  /** Under-withholding gap in cents: max(0n, estimatedFederalTax - withheldAtFlatRate). */
+  shortfall: bigint;
+}
+
+export interface WithholdingCheckupInput {
+  /** Computed annual IncomeTaxResult for the earner's projected full-year income. */
+  taxResult: IncomeTaxResult;
+  /** Total regular pay periods in the calendar year (e.g., 12, 24, 26, 52). */
+  periodsPerYear: number;
+  /** Regular paychecks already received this year (clamped to 0..periodsPerYear). */
+  checksCompleted: number;
+  /** Federal income tax withheld YTD in cents. */
+  ytdFederalWithheld: bigint;
+  /** State + local income tax withheld YTD in cents. */
+  ytdStateWithheld: bigint;
+  /** Current per-check federal income tax withholding in cents. */
+  currentPerCheckFederal: bigint;
+  /** Current per-check state + local income tax withholding in cents. */
+  currentPerCheckState: bigint;
+  /** Optional filing status override (defaults to `taxResult.filingStatus`). */
+  filingStatus?: FilingStatus;
+  /** Optional bonus / RSU amount in cents to evaluate the supplemental withholding gap. */
+  supplementalIncome?: bigint;
+  /** Optional prior-year total federal tax (Form 1040 Line 24) in cents for prior-year safe harbor check. */
+  priorYearFederalTax?: bigint;
+  /** Optional prior-year AGI in cents (determines 100% vs. 110% prior-year safe harbor). */
+  priorYearAgi?: bigint;
+  /** Optional custom IRS rules override. */
+  rules?: UsWithholdingRules;
+}
+
+export interface WithholdingCheckupResult {
+  periodsPerYear: number;
+  checksCompleted: number;
+  checksRemaining: number;
+  /** Expected Form 1040 federal liability in cents: federalIncomeTax + selfEmploymentTax. */
+  expectedFederalLiability: bigint;
+  /** Expected combined state + local tax liability in cents. */
+  expectedStateLocalLiability: bigint;
+  projectedFederalWithheld: bigint;
+  projectedStateWithheld: bigint;
+  /** Positive = projected refund, negative = projected amount owed in April. */
+  federalBalance: bigint;
+  /** Positive = projected state/local refund, negative = projected amount owed. */
+  stateBalance: bigint;
+  combinedBalance: bigint;
+  /** Ceiling per-remaining-check extra federal withholding (Form W-4 Step 4(c)) to break even, or 0n. */
+  extraFederalPerRemainingCheck: bigint;
+  /** Ceiling per-remaining-check extra state withholding to break even, or 0n. */
+  extraStatePerRemainingCheck: bigint;
+  /** Projected federal withholding / expectedFederalLiability scaled by RATE_SCALE (1_000_000n = 100%). */
+  federalCoverageRate: bigint;
+  /** True if Form 2210 safe harbor is satisfied (owed < $1,000, >= 90% current year, or >= 100%/110% prior year). */
+  meetsSafeHarbor: boolean;
+  /** Additional federal withholding in cents needed to reach the lowest applicable safe harbor target (0n if met). */
+  safeHarborShortfall: bigint;
+  supplementalGap: SupplementalWithholdingGapResult | null;
 }

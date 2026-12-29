@@ -465,6 +465,7 @@ function evaluateIncomeTaxCore(input: IncomeTaxInput): Omit<IncomeTaxResult, 'ma
     : 0n;
 
   return {
+    filingStatus: input.filingStatus,
     grossIncome,
     federalAGI,
     taxableSocialSecurity,

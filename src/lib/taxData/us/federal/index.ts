@@ -11,6 +11,7 @@ export {
   usContributionLimitsByYear,
   type UsContributionLimits,
 } from './limits.js';
+export { usWithholdingRules, type UsWithholdingRules } from './withholdingRules.js';
 export { createUsFederalPlugin, type UsFederalYearData } from './shared.js';
 
 export const usFederalPlugins: Record<number, TaxJurisdictionPlugin> = {
