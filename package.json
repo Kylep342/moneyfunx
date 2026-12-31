@@ -23,6 +23,14 @@
       "types": "./build/lib/taxData/us/states/*.d.ts",
       "import": "./build/lib/taxData/us/states/*.js"
     },
+    "./tax/us/territories/*": {
+      "types": "./build/lib/taxData/us/territories/*.d.ts",
+      "import": "./build/lib/taxData/us/territories/*.js"
+    },
+    "./tax/us/catalog": {
+      "types": "./build/lib/taxData/us/catalog.d.ts",
+      "import": "./build/lib/taxData/us/catalog.js"
+    },
     "./tax/us/2026": {
       "types": "./build/lib/taxData/us/2026.d.ts",
       "import": "./build/lib/taxData/us/2026.js"
