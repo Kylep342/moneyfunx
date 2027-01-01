@@ -108,7 +108,7 @@ export class Loan implements ILoan {
   calculateMinPayment(): bigint {
     const initialRate = this.getPeriodicRate(1, this.principal);
     const startBalance = this.principal + this.fees;
-    if (initialRate === 0n) {
+    if (typeof this.annualRate === 'bigint' && initialRate === 0n) {
       return primitives.divideRound(startBalance, BigInt(this.periods));
     }
 

@@ -164,9 +164,9 @@ export function contributeInstruments(
       if (period % instrument.periodsPerYear === 1) {
         instrumentYTDs[instrument.id] = 0n;
       }
-      // contribution target is periodic contribution limit or remaining
+      // contribution target is periodic contribution limit (when capped) or remaining pool
       const cap = instrument.periodicContribution(currentPeriod);
-      const grossTarget = periodicContribution < cap ? periodicContribution : cap;
+      const grossTarget = cap > 0n && cap < periodicContribution ? cap : periodicContribution;
       const validContribution = instrument.validateContribution(
         grossTarget,
         instrumentYTDs[instrument.id],

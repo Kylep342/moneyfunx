@@ -54,3 +54,17 @@ export function getPaymentStream(
   }
   return input;
 }
+
+export {
+  composePaymentSchedule,
+  evaluateStepSchedule,
+  stepPaymentSchedule,
+  stepRateSchedule,
+  sumScheduleOverHorizon,
+  validateScheduleEvents,
+  type ScheduleEvent,
+  type ScheduleEventKind,
+  type ScheduleInflationConfig,
+  type StepRateScheduleOptions,
+  type StepScheduleOptions,
+} from './schedules.js';

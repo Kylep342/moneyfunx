@@ -45,3 +45,11 @@ export class UnsolvableGrossUpError extends Error {
     this.name = 'UnsolvableGrossUpError';
   }
 }
+
+export class InvalidScheduleEventError extends Error {
+  constructor(message: string) {
+    super(message);
+    Object.setPrototypeOf(this, InvalidScheduleEventError.prototype);
+    this.name = 'InvalidScheduleEventError';
+  }
+}

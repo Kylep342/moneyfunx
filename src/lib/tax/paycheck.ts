@@ -6,7 +6,7 @@
 
 import { RATE_SCALE } from '../constants.js';
 import { InvalidTaxInputError } from '../errors.js';
-import { divideRound } from '../shared/primitives.js';
+import { divideRound, getPaymentStream } from '../shared/primitives.js';
 import { computeIncomeTax } from './incomeTax.js';
 import type {
   IncomeTaxInput,
@@ -32,6 +32,50 @@ function distributePeriodAmount(
   const n = BigInt(periodsPerYear);
   const base = annualTotal / n;
   return period === periodsPerYear ? annualTotal - base * (n - 1n) : base;
+}
+
+/**
+ * Distributes `annualTotal` proportionally to `weights`, placing any integer-division
+ * remainder on the final positive-weight period for exact zero-drift reconciliation.
+ * When all weights are equal, reduces identically to `distributePeriodAmount`.
+ * When all weights are 0n, falls back to even distribution across all periods.
+ */
+function distributeByWeights(
+  annualTotal: bigint,
+  weights: readonly bigint[]
+): bigint[] {
+  const n = weights.length;
+  let totalWeight = 0n;
+  let lastPositiveIdx = -1;
+  for (let i = 0; i < n; i++) {
+    if (weights[i] > 0n) {
+      totalWeight += weights[i];
+      lastPositiveIdx = i;
+    }
+  }
+
+  if (totalWeight === 0n) {
+    const even: bigint[] = [];
+    for (let p = 1; p <= n; p++) {
+      even.push(distributePeriodAmount(annualTotal, n, p));
+    }
+    return even;
+  }
+
+  const result: bigint[] = [];
+  let allocated = 0n;
+  for (let i = 0; i < n; i++) {
+    if (weights[i] === 0n) {
+      result.push(0n);
+    } else if (i === lastPositiveIdx) {
+      result.push(annualTotal - allocated);
+    } else {
+      const share = (annualTotal * weights[i]) / totalWeight;
+      allocated += share;
+      result.push(share);
+    }
+  }
+  return result;
 }
 
 function validatePaycheckInput(input: PaycheckScheduleInput): void {
@@ -106,33 +150,47 @@ export function computePaycheckSchedule(
     preTax401k,
     annualPostTaxDeductions = 0n,
     employerMatchRate = 0n,
+    wageSchedule,
     periodWageOverrides,
   } = input;
 
-  // 1. Resolve per-period W-2 wages (base wages distributed evenly + optional per-period extra events)
+  // 1. Resolve per-period W-2 wages (from wageSchedule if provided, otherwise evenly distributed + overrides)
   const baseAnnualWages = taxInput.income.wages ?? 0n;
   const periodW2Wages: bigint[] = [];
   let totalAnnualW2Wages = 0n;
+  const wageStream = wageSchedule !== undefined ? getPaymentStream(wageSchedule, 0n)() : null;
 
   for (let p = 1; p <= periodsPerYear; p++) {
-    const baseCheck = distributePeriodAmount(baseAnnualWages, periodsPerYear, p);
+    let baseCheck: bigint;
+    if (wageStream !== null) {
+      const next = wageStream.next({ period: p, balance: 0n });
+      baseCheck = next.done ? 0n : next.value;
+      if (baseCheck < 0n) {
+        throw new InvalidTaxInputError(
+          `wageSchedule yielded negative wages (${baseCheck}) for period ${p}.`
+        );
+      }
+    } else {
+      baseCheck = distributePeriodAmount(baseAnnualWages, periodsPerYear, p);
+    }
     const extraCheck = periodWageOverrides?.[p] ?? 0n;
     const checkWages = baseCheck + extraCheck;
     periodW2Wages.push(checkWages);
     totalAnnualW2Wages += checkWages;
   }
 
+  // Paid-check indicator weights (1n on W-2 paid checks, 0n on $0 layoff/unpaid checks)
+  const paidCheckWeights = periodW2Wages.map((w) => (w > 0n ? 1n : 0n));
+
   // 2. Resolve per-period pre-tax 401(k) deferrals (pre-pass for percent mode so annualTaxResult reflects exact total)
-  const period401k: bigint[] = [];
+  let period401k: bigint[] = [];
   let effectiveIncomeTaxOnly = taxInput.preTaxDeductions?.incomeTaxOnly ?? 0n;
   let preTax401kCapPeriod: number | null = null;
 
   if (preTax401k) {
     if (preTax401k.mode === 'annual') {
       effectiveIncomeTaxOnly = preTax401k.annualAmount;
-      for (let p = 1; p <= periodsPerYear; p++) {
-        period401k.push(distributePeriodAmount(preTax401k.annualAmount, periodsPerYear, p));
-      }
+      period401k = distributeByWeights(preTax401k.annualAmount, paidCheckWeights);
     } else {
       let ytd401k = 0n;
       for (let p = 1; p <= periodsPerYear; p++) {
@@ -157,9 +215,7 @@ export function computePaycheckSchedule(
       effectiveIncomeTaxOnly = ytd401k;
     }
   } else {
-    for (let p = 1; p <= periodsPerYear; p++) {
-      period401k.push(distributePeriodAmount(effectiveIncomeTaxOnly, periodsPerYear, p));
-    }
+    period401k = distributeByWeights(effectiveIncomeTaxOnly, paidCheckWeights);
   }
 
   // 3. Compute exact annual tax result using effective W-2 wages and pre-tax 401(k)
@@ -190,7 +246,7 @@ export function computePaycheckSchedule(
   const addlMedicareRate = medicareRule?.additionalRate ?? 0n;
   const addlMedicareThreshold = medicareRule?.additionalThreshold ?? 0n;
 
-  // Annual non-FICA tax totals to distribute smoothly with final-period remainder
+  // Annual non-FICA tax totals to distribute with exact final-check reconciliation
   const annualFederalIncomeTax =
     annualTaxResult.federal.totalTax - annualTaxResult.federal.payrollTotalTax;
   const annualSelfEmploymentTax = annualTaxResult.selfEmploymentTax.totalTax;
@@ -198,6 +254,40 @@ export function computePaycheckSchedule(
   const annualLocalTax = annualTaxResult.locals.reduce((sum, l) => sum + l.totalTax, 0n);
   const annualPreTaxFica = effectiveTaxInput.preTaxDeductions?.ficaAndIncomeTax ?? 0n;
   const annualNonWageGross = annualTaxResult.grossIncome - totalAnnualW2Wages;
+
+  // Fixed annual payroll deductions distribute across paid W-2 checks (0n on $0 unpaid periods)
+  const periodPreTaxFica = distributeByWeights(annualPreTaxFica, paidCheckWeights);
+  const periodPostTax = distributeByWeights(annualPostTaxDeductions, paidCheckWeights);
+  const periodNonWageGross: bigint[] = [];
+  const periodGrossPay: bigint[] = [];
+  const periodTaxableWeights: bigint[] = [];
+
+  for (let p = 1; p <= periodsPerYear; p++) {
+    const nonWage = distributePeriodAmount(annualNonWageGross, periodsPerYear, p);
+    const gross = periodW2Wages[p - 1] + nonWage;
+    const preTax = period401k[p - 1] + periodPreTaxFica[p - 1];
+    periodNonWageGross.push(nonWage);
+    periodGrossPay.push(gross);
+    periodTaxableWeights.push(gross > preTax ? gross - preTax : 0n);
+  }
+
+  // When wageSchedule is supplied, distribute income tax withholding proportionally to each
+  // check's taxable wages (reduces identically to even distribution when checks are uniform,
+  // and ensures $0 layoff periods carry $0 withholding while reconciling on the last paid check).
+  const hasTaxableWeight = periodTaxableWeights.some((w) => w > 0n);
+  const incomeTaxWeights = hasTaxableWeight ? periodTaxableWeights : periodGrossPay;
+  const periodFederalIncomeTax =
+    wageSchedule !== undefined
+      ? distributeByWeights(annualFederalIncomeTax, incomeTaxWeights)
+      : null;
+  const periodStateTax =
+    wageSchedule !== undefined
+      ? distributeByWeights(annualStateTax, incomeTaxWeights)
+      : null;
+  const periodLocalTax =
+    wageSchedule !== undefined
+      ? distributeByWeights(annualLocalTax, incomeTaxWeights)
+      : null;
 
   // 5. Simulate each pay period using cumulative FICA deltas
   const records: PaycheckPeriodRecord[] = [];
@@ -214,11 +304,10 @@ export function computePaycheckSchedule(
 
   for (let p = 1; p <= periodsPerYear; p++) {
     const checkW2 = periodW2Wages[p - 1];
-    const checkNonWageGross = distributePeriodAmount(annualNonWageGross, periodsPerYear, p);
-    const grossPay = checkW2 + checkNonWageGross;
+    const grossPay = periodGrossPay[p - 1];
     const preTax401kAmount = period401k[p - 1];
-    const preTaxFica = distributePeriodAmount(annualPreTaxFica, periodsPerYear, p);
-    const postTaxDeductions = distributePeriodAmount(annualPostTaxDeductions, periodsPerYear, p);
+    const preTaxFica = periodPreTaxFica[p - 1];
+    const postTaxDeductions = periodPostTax[p - 1];
     const employerMatch = employerMatchRate > 0n
       ? divideRound(checkW2 * employerMatchRate, RATE_SCALE)
       : 0n;
@@ -283,10 +372,16 @@ export function computePaycheckSchedule(
       milestones.push('preTax401kCapHit');
     }
 
-    const federalIncomeTax = distributePeriodAmount(annualFederalIncomeTax, periodsPerYear, p);
+    const federalIncomeTax = periodFederalIncomeTax !== null
+      ? periodFederalIncomeTax[p - 1]
+      : distributePeriodAmount(annualFederalIncomeTax, periodsPerYear, p);
     const selfEmploymentTax = distributePeriodAmount(annualSelfEmploymentTax, periodsPerYear, p);
-    const stateTax = distributePeriodAmount(annualStateTax, periodsPerYear, p);
-    const localTax = distributePeriodAmount(annualLocalTax, periodsPerYear, p);
+    const stateTax = periodStateTax !== null
+      ? periodStateTax[p - 1]
+      : distributePeriodAmount(annualStateTax, periodsPerYear, p);
+    const localTax = periodLocalTax !== null
+      ? periodLocalTax[p - 1]
+      : distributePeriodAmount(annualLocalTax, periodsPerYear, p);
 
     const totalTax =
       federalIncomeTax +

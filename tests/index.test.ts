@@ -21,6 +21,7 @@ describe('moneyfunx module', () => {
       'paymentTypes',
       'payments',
       'primitives',
+      'schedules',
       'sorting',
       'strategies',
       'tax',

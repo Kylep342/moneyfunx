@@ -16,6 +16,7 @@ import * as withdrawalTypes from './lib/investment/withdrawalTypes.js';
 import * as strategies from './lib/investment/strategies.js';
 import * as primitives from './lib/shared/primitives.js';
 import * as inflation from './lib/shared/inflation.js';
+import * as schedules from './lib/shared/schedules.js';
 import * as sorting from './lib/shared/sorting.js';
 import * as tax from './lib/tax/index.js';
 import * as taxTypes from './lib/tax/taxTypes.js';
@@ -35,6 +36,7 @@ export {
   strategies,
   primitives,
   inflation,
+  schedules,
   sorting,
   tax,
   taxTypes,
@@ -60,6 +62,7 @@ const moneyfunx = {
   ...strategies,
   ...primitives,
   ...inflation,
+  ...schedules,
   ...sorting,
   ...tax,
 };

@@ -8,6 +8,7 @@
  */
 
 import type { InflationLimitOptions, InflationSchedule } from '../shared/inflation.js';
+import type { PaymentScheduleInput } from '../shared/primitives.js';
 
 export type FilingStatus =
   | 'single'
@@ -395,6 +396,13 @@ export interface PaycheckScheduleInput {
   annualPostTaxDeductions?: bigint;
   /** Optional employer 401(k) match rate on W-2 wages scaled by RATE_SCALE (informational wealth metric; untaxed). */
   employerMatchRate?: bigint;
+  /**
+   * Optional per-period base W-2 wage generator (1-indexed periods 1..periodsPerYear).
+   * When provided, replaces the even distribution of `taxInput.income.wages` for each check
+   * (enabling mid-year raises, unpaid leave, or $0 layoff windows). Any `periodWageOverrides`
+   * bonuses are still added on top of the scheduled period wage.
+   */
+  wageSchedule?: PaymentScheduleInput;
   /**
    * Optional per-period extra W-2 wage events (e.g., bonuses, RSU vests) keyed by 1-indexed period.
    * When omitted, `taxInput.income` is distributed evenly across `periodsPerYear`.
